@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>優品360 倉儲收貨自助驗證系統</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- SheetJS (Excel 解析庫) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        body { -webkit-tap-highlight-color: transparent; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .clickable-zone:hover { border-color: #ef4444; background-color: #fef2f2; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans flex flex-col">
+
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 flex flex-col gap-2 w-full max-w-sm px-4 pointer-events-none"></div>
+
+    <!-- 管理端 -->
+    <div id="admin-view" class="flex-grow flex flex-col">
+        <header class="bg-red-600 text-white shadow-md py-4 px-6">
+            <div class="max-w-5xl mx-auto flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white text-red-600 w-10 h-10 rounded-full flex items-center justify-center text-xl shadow-inner">
+                        <i class="fa-solid fa-building-circle-check"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-black tracking-wide">優品360 收貨管理</h1>
+                        <p class="text-xs text-red-200 font-medium mt-0.5">每日上載資料，系統由雲端自動處理</p>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-grow max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-2xl"><i class="fa-solid fa-boxes-stacked"></i></div>
+                    <div>
+                        <p class="text-xs font-bold text-slate-500 mb-0.5">當日預約 PO 總數</p>
+                        <div class="flex items-baseline gap-1.5"><span id="stat-total-pos" class="text-3xl font-black text-slate-800">0</span><span class="text-xs font-bold text-slate-400">筆</span></div>
+                    </div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center text-2xl"><i class="fa-regular fa-sun"></i></div>
+                    <div>
+                        <p class="text-xs font-bold text-slate-500 mb-0.5">上午預約 PO 數 (12:00或之前)</p>
+                        <div class="flex items-baseline gap-1.5"><span id="stat-am-pos" class="text-3xl font-black text-slate-800">0</span><span class="text-xs font-bold text-slate-400">筆</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-2 space-y-6">
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row gap-6">
+                        <div class="flex-1">
+                            <h3 class="text-sm font-black text-slate-800 mb-3">1. 上載今日 Excel</h3>
+                            
+                            <!-- 嚴謹修復點: 將 div 改為 label，確保原生 HTML 絕對能點擊！ -->
+                            <label for="file-input" id="drop-zone" class="clickable-zone border-2 border-dashed border-slate-300 rounded-xl p-6 text-center cursor-pointer bg-slate-50 transition-all h-[140px] flex flex-col justify-center items-center block w-full">
+                                <input type="file" id="file-input" accept=".csv, .xlsx, .xls" class="hidden">
+                                <i class="fa-solid fa-file-arrow-up text-3xl text-red-500 mb-2"></i>
+                                <p class="text-xs font-bold text-slate-700">點擊選擇檔案 或 拖曳至此</p>
+                            </label>
+                            
+                        </div>
+                        <div class="flex-1 flex flex-col">
+                            <h3 class="text-sm font-black text-slate-800 mb-3">2. 設定授權碼</h3>
+                            <div class="grid grid-cols-2 gap-3 mb-4">
+                                <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200"><label class="block text-[10px] font-bold text-slate-500 mb-1">上午</label><input type="text" id="admin-am-code" value="A123" maxlength="4" class="w-full bg-white px-2 py-1.5 border border-slate-300 rounded text-center font-mono font-bold"></div>
+                                <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200"><label class="block text-[10px] font-bold text-slate-500 mb-1">下午</label><input type="text" id="admin-pm-code" value="P456" maxlength="4" class="w-full bg-white px-2 py-1.5 border border-slate-300 rounded text-center font-mono font-bold"></div>
+                            </div>
+                            <button id="btn-save-cloud" class="w-full mt-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl text-sm transition-all shadow-md">儲存至雲端</button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+                        <div class="flex justify-between items-start sm:items-center mb-4 flex-col sm:flex-row gap-3 sm:gap-0">
+                            <div>
+                                <h3 class="text-base font-black text-slate-800">今日預約總覽表</h3>
+                                <!-- 新增：用來顯示上載檔案名稱的區域 -->
+                                <p id="upload-file-info" class="text-xs text-slate-500 font-medium mt-1 hidden">
+                                    <i class="fa-solid fa-file-excel text-emerald-500 mr-1"></i> 上載檔案：<span id="upload-file-name" class="font-bold text-slate-700"></span>
+                                </p>
+                            </div>
+                            <button onclick="exportPOTableToExcel()" class="bg-emerald-50 text-emerald-700 px-4 py-2 rounded-xl text-xs font-bold border border-emerald-200 shrink-0">匯出 Excel</button>
+                        </div>
+                        <div class="flex gap-2 mb-4">
+                            <button onclick="filterTable('all')" class="bg-red-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold filter-btn" id="btn-filter-all">全部</button>
+                            <button onclick="filterTable('am')" class="bg-slate-100 text-slate-600 px-4 py-1.5 rounded-lg text-xs font-bold filter-btn" id="btn-filter-am">上午</button>
+                            <button onclick="filterTable('pm')" class="bg-slate-100 text-slate-600 px-4 py-1.5 rounded-lg text-xs font-bold filter-btn" id="btn-filter-pm">下午</button>
+                        </div>
+                        <div class="overflow-x-auto rounded-xl border border-slate-200 max-h-[300px]">
+                            <table class="min-w-full text-xs text-left">
+                                <thead class="bg-slate-50 text-slate-600 font-bold sticky top-0 border-b">
+                                    <tr>
+                                        <th class="px-4 py-3">PO No</th>
+                                        <th class="px-4 py-3">預約時間</th>
+                                        <th class="px-4 py-3">貨板數</th>
+                                        <th class="px-4 py-3">供應商編號</th>
+                                        <th class="px-4 py-3">預約日期</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="po-table-body" class="divide-y divide-slate-100 bg-white">
+                                    <tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">尚未載入資料</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. UI 與核心邏輯
+        // ==========================================
+        let globalData = { pos: [], amCode: "A123", pmCode: "P456", uploadDatePrefix: "", uploadFileName: "" };
+        window.activeFilter = 'all';
+
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+
+        // 格式化時間 (如 10 -> 10:00, 0930 -> 09:30)
+        function formatTimeVal(val) {
+            if (!val) return '';
+            if (val.includes(':')) return val; 
+            let clean = val.replace(/\D/g, '');
+            if (clean.length === 3 || clean.length === 4) {
+                return clean.slice(0, -2).padStart(2, '0') + ":" + clean.slice(-2);
+            } else if (clean.length <= 2 && clean.length > 0) {
+                return clean.padStart(2, '0') + ":00";
+            }
+            return val;
+        }
+
+        // 格式化日期 (如 2026/6/8 -> 2026/06/08)
+        function formatDateVal(val) {
+            if (!val) return '';
+            let parts = val.split(/[-/]/);
+            if (parts.length === 3) {
+                let y = parts[0].length === 4 ? parts[0] : (parts[2].length === 4 ? parts[2] : parts[0]);
+                let m = parts[1].padStart(2, '0');
+                let d = (y === parts[0]) ? parts[2].padStart(2, '0') : parts[0].padStart(2, '0');
+                return `${y}/${m}/${d}`;
+            }
+            return val;
+        }
+
+        // 拖曳視覺效果
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            }, false);
+        });
+
+        dropZone.addEventListener('dragover', () => {
+            dropZone.classList.add('border-red-500', 'bg-red-50');
+            dropZone.classList.remove('border-slate-300', 'bg-slate-50');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('border-red-500', 'bg-red-50');
+            dropZone.classList.add('border-slate-300', 'bg-slate-50');
+        });
+
+        // 拖拉放開處理
+        dropZone.addEventListener('drop', (e) => {
+            dropZone.classList.remove('border-red-500', 'bg-red-50');
+            dropZone.classList.add('border-slate-300', 'bg-slate-50');
+            
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                fileInput.files = e.dataTransfer.files; 
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        // 點擊選擇檔案處理
+        fileInput.addEventListener('change', (e) => { 
+            if (e.target.files && e.target.files.length > 0) {
+                handleFile(e.target.files[0]); 
+            }
+        });
+
+        // 解析 Excel/CSV
+        function handleFile(file) {
+            // 擷取檔名前綴數字及完整檔名
+            const fileName = file.name;
+            const match = fileName.match(/^(\d+)/);
+            globalData.uploadDatePrefix = match ? match[1] : "";
+            globalData.uploadFileName = fileName;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const workbook = XLSX.read(new Uint8Array(e.target.result), {type: 'array'});
+                    const csvText = XLSX.utils.sheet_to_csv(workbook.Sheets[workbook.SheetNames[0]]);
+                    const lines = csvText.split(/\r?\n/).filter(l => l.trim());
+                    const headers = lines[0].split(',');
+                    const poI = headers.findIndex(h => h.trim() === 'PO No');
+                    const timeI = headers.findIndex(h => h.trim() === '時間');
+                    const pI = headers.findIndex(h => h.trim() === '貨板數量' || h.trim() === '貨板數');
+                    const sI = headers.findIndex(h => h.trim() === '供應商編號');
+                    const dI = headers.findIndex(h => h.trim() === '預計到貨日' || h.trim() === '預約日期');
+
+                    globalData.pos = lines.slice(1).map(l => {
+                        const row = l.split(',');
+                        return { poNo: row[poI]?.trim(), timeVal: row[timeI]?.trim(), pallets: row[pI]?.trim(), supplier: row[sI]?.trim(), reqDate: row[dI]?.trim() };
+                    }).filter(item => item.poNo && item.timeVal); // 過濾掉空白的
+
+                    renderTable(window.activeFilter);
+                    document.getElementById('stat-total-pos').innerText = globalData.pos.length;
+                    
+                    // 顯示上載的檔案名稱
+                    const fileInfoEl = document.getElementById('upload-file-info');
+                    const fileNameEl = document.getElementById('upload-file-name');
+                    if (fileInfoEl && fileNameEl) {
+                        fileInfoEl.classList.remove('hidden');
+                        fileNameEl.innerText = globalData.uploadFileName;
+                    }
+
+                    showToast("檔案解析完成！", "success");
+                } catch(err) { 
+                    console.error(err);
+                    showToast("Excel 格式錯誤，請確認檔案", "error"); 
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // 渲染表格
+        window.renderTable = (filter) => {
+            window.activeFilter = filter || window.activeFilter;
+            const tbody = document.getElementById('po-table-body');
+            let data = globalData.pos;
+            
+            // 按鈕樣式切換
+            document.querySelectorAll('.filter-btn').forEach(b => { b.classList.remove('bg-red-600', 'text-white'); b.classList.add('bg-slate-100', 'text-slate-600'); });
+            const btn = document.getElementById('btn-filter-' + window.activeFilter);
+            if(btn) { btn.classList.remove('bg-slate-100', 'text-slate-600'); btn.classList.add('bg-red-600', 'text-white'); }
+
+            if (window.activeFilter === 'am') data = data.filter(i => { let h = parseInt(i.timeVal); return isNaN(h) || h <= 12; });
+            if (window.activeFilter === 'pm') data = data.filter(i => { let h = parseInt(i.timeVal); return !isNaN(h) && h > 12; });
+            
+            if (data.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">無符合條件的資料</td></tr>`;
+            } else {
+                tbody.innerHTML = data.map(item => `
+                    <tr class="hover:bg-slate-50 border-b border-slate-50 last:border-0">
+                        <td class="px-4 py-3 font-mono font-bold">${item.poNo || '-'}</td>
+                        <td class="px-4 py-3">${formatTimeVal(item.timeVal) || '-'}</td>
+                        <td class="px-4 py-3">${item.pallets || '-'}</td>
+                        <td class="px-4 py-3">${item.supplier || '-'}</td>
+                        <td class="px-4 py-3">${formatDateVal(item.reqDate) || '-'}</td>
+                    </tr>
+                `).join('');
+            }
+            
+            document.getElementById('stat-am-pos').innerText = globalData.pos.filter(i => { let h = parseInt(i.timeVal); return isNaN(h) || h <= 12; }).length;
+        };
+
+        window.filterTable = (f) => window.renderTable(f);
+        
+        // 匯出 Excel (加入日期前綴與自訂格式)
+        window.exportPOTableToExcel = () => {
+            if(globalData.pos.length === 0) { showToast("無資料可匯出", "error"); return; }
+            
+            let data = globalData.pos;
+            if (window.activeFilter === 'am') data = data.filter(i => { let h = parseInt(i.timeVal); return isNaN(h) || h <= 12; });
+            if (window.activeFilter === 'pm') data = data.filter(i => { let h = parseInt(i.timeVal); return !isNaN(h) && h > 12; });
+
+            // 格式化匯出資料
+            const exportData = data.map(item => ({
+                "PO No": item.poNo || '',
+                "預約時間": formatTimeVal(item.timeVal),
+                "貨板數": item.pallets || '',
+                "供應商編號": item.supplier || '',
+                "預約日期": formatDateVal(item.reqDate)
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new(); 
+            XLSX.utils.book_append_sheet(wb, ws, "預約總覽");
+            
+            // 加入上載檔名的日期前綴
+            let prefix = globalData.uploadDatePrefix ? globalData.uploadDatePrefix + "_" : "";
+            XLSX.writeFile(wb, `${prefix}優品360_預約總覽.xlsx`);
+            
+            showToast("成功匯出 Excel！", "success");
+        };
+
+        // UI 提示框
+        function showToast(m, t) {
+            const container = document.getElementById('toast-container');
+            const div = document.createElement('div');
+            const color = t === 'error' ? 'bg-red-600' : (t === 'success' ? 'bg-emerald-600' : 'bg-slate-800');
+            div.className = `${color} text-white px-4 py-3 rounded-lg shadow-xl text-sm font-bold transition-all transform translate-y-0 opacity-100`;
+            div.innerText = m;
+            container.appendChild(div);
+            setTimeout(() => {
+                div.style.opacity = '0';
+                div.style.transform = 'translateY(-10px)';
+                setTimeout(() => div.remove(), 300);
+            }, 3000);
+        }
+
+        // ==========================================
+        // 2. 雲端資料庫初始化 (嚴格防護，不影響上方UI運行)
+        // ==========================================
+        let dbRef = null;
+        let appIdRef = 'default';
+
+        try {
+            const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+            if (firebaseConfig && Object.keys(firebaseConfig).length > 0) {
+                const appInstance = initializeApp(firebaseConfig);
+                const authInstance = getAuth(appInstance);
+                dbRef = getFirestore(appInstance);
+                appIdRef = typeof __app_id !== 'undefined' ? __app_id : 'default';
+                
+                // 靜默登入
+                signInAnonymously(authInstance).catch(e => console.warn("Firebase Auth Warning:", e));
+                
+                // 綁定儲存按鈕
+                document.getElementById('btn-save-cloud').addEventListener('click', async () => {
+                    const btn = document.getElementById('btn-save-cloud');
+                    btn.innerText = "正在儲存...";
+                    btn.disabled = true;
+                    try {
+                        globalData.amCode = document.getElementById('admin-am-code').value;
+                        globalData.pmCode = document.getElementById('admin-pm-code').value;
+                        await setDoc(doc(dbRef, 'artifacts', appIdRef, 'public', 'data', 'yp360_v2', 'dailyConfig'), globalData);
+                        showToast("儲存至雲端成功！", "success");
+                    } catch (err) {
+                        console.error(err);
+                        showToast("儲存至雲端失敗，請檢查網路", "error");
+                    } finally {
+                        btn.innerText = "儲存至雲端";
+                        btn.disabled = false;
+                    }
+                });
+
+            } else {
+                console.warn("無法取得 Firebase 設定，系統將以本機模式運行。");
+                document.getElementById('btn-save-cloud').addEventListener('click', () => {
+                    showToast("本機測試環境，無法儲存至雲端", "error");
+                });
+            }
+        } catch(error) {
+            console.error("Firebase 初始化遭遇錯誤，已隔離:", error);
+            document.getElementById('btn-save-cloud').addEventListener('click', () => {
+                showToast("雲端連線失敗，請重新載入網頁", "error");
+            });
+        }
+    </script>
+</body>
+</html>
